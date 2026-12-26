@@ -15,6 +15,10 @@ h1{margin:0 0 8px;font-size:20px}
 input{width:100%;font:inherit;padding:11px 12px;border:1px solid var(--lijn);border-radius:10px;background:var(--card);color:var(--tekst)}
 button{font:inherit;padding:10px 14px;border:1px solid var(--lijn);border-radius:10px;background:var(--card);color:var(--tekst);cursor:pointer}
 button.hoofd{background:var(--accent);color:var(--op);border-color:var(--accent);font-weight:600}
+#zoekvak{display:flex;gap:6px;position:relative}
+#namen{position:absolute;top:calc(100% + 4px);left:0;right:0;max-height:45vh;overflow-y:auto;background:var(--card);border:1px solid var(--lijn);border-radius:10px;box-shadow:0 8px 20px #0005}
+#namen button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--lijn);border-radius:0;background:none}
+#namen p{margin:0;padding:12px;color:var(--zacht)}
 #chips{display:flex;gap:6px;overflow-x:auto;padding-top:8px}
 #chips button{white-space:nowrap;padding:6px 12px;border-radius:99px}
 #chips button.aan{background:var(--accent);color:var(--op);border-color:var(--accent)}
@@ -39,15 +43,24 @@ dialog label{display:block;font-size:13px;color:var(--zacht);margin:10px 0 4px}
 .links{margin-right:auto}
 #scherm{aspect-ratio:16/9;background:#000;margin-top:10px}
 #scherm iframe,#scherm video{width:100%;height:100%;border:0}
+#cats{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#cats button{padding:5px 11px;border-radius:99px;font-size:14px}
+#cats button.aan{background:var(--accent);color:var(--op);border-color:var(--accent)}
+#waarschuwing{margin:12px 12px 0;padding:10px 12px;border:1px solid #e5484d;border-radius:10px;font-size:14px}
 #fout{color:#e5484d;font-size:14px;margin:10px 0 0}
 </style>
 </head>
 <body>
 <header>
   <h1>Mijn filmpjes</h1>
-  <input id="zoek" type="search" placeholder="Zoek op naam…" aria-label="Zoek op naam">
+  <div id="zoekvak">
+    <input id="zoek" type="search" placeholder="Zoek op naam…" aria-label="Zoek op naam" autocomplete="off">
+    <button type="button" id="pijl" aria-label="Toon alle namen" aria-expanded="false">▾</button>
+    <div id="namen" hidden></div>
+  </div>
   <div id="chips"></div>
 </header>
+<div id="waarschuwing" hidden>Let op: deze weergave kan niets bewaren. Open de pagina in Safari of Chrome via je eigen webadres.</div>
 <div id="galerij"></div>
 <div id="leeg"></div>
 <div class="extra">
@@ -64,14 +77,14 @@ dialog label{display:block;font-size:13px;color:var(--zacht);margin:10px 0 4px}
     <input id="url" type="url" placeholder="https://…" autocomplete="off">
     <label for="naam">Naam</label>
     <input id="naam" autocomplete="off">
-    <label for="categorie">Categorie</label>
-    <input id="categorie" list="cats" autocomplete="off">
-    <datalist id="cats"></datalist>
+    <label for="categorie">Categorieën (meerdere scheiden met een komma)</label>
+    <input id="categorie" autocomplete="off" placeholder="bv. Vakantie, Familie">
+    <div id="cats"></div>
     <p id="fout"></p>
     <div class="knoppen">
       <button type="button" id="wis" class="links">Verwijderen</button>
       <button type="button" id="annuleer">Annuleren</button>
-      <button class="hoofd">Opslaan</button>
+      <button type="button" id="ok" class="hoofd">Opslaan</button>
     </div>
   </form>
 </dialog>
@@ -92,6 +105,9 @@ const online = /^https?:$/.test(location.protocol);
 let lijst = [], filter = '', bewerkId = null, huidig = null;
 
 try { lijst = schoon(JSON.parse(localStorage.getItem(SLEUTEL) || '[]')); } catch (e) {}
+
+try { localStorage.setItem(SLEUTEL + 'Test', '1'); localStorage.removeItem(SLEUTEL + 'Test'); }
+catch (e) { $('waarschuwing').hidden = false; }
 
 function opslaan() {
   try { localStorage.setItem(SLEUTEL, JSON.stringify(lijst)); }
@@ -139,8 +155,37 @@ function maak(tag, klasse, tekst) {
   return el;
 }
 
+// "Vakantie, Familie" wordt ['Vakantie', 'Familie'], zonder dubbele
+function splits(tekst) {
+  const uniek = new Map();
+  for (const c of tekst.split(',').map(c => c.trim()).filter(Boolean))
+    if (!uniek.has(c.toLowerCase())) uniek.set(c.toLowerCase(), c);
+  return [...uniek.values()];
+}
+
 function categorieen() {
-  return [...new Set(lijst.map(x => x.categorie))].sort((a, b) => a.localeCompare(b, 'nl'));
+  return splits(lijst.map(x => x.categorie).join(',')).sort((a, b) => a.localeCompare(b, 'nl'));
+}
+
+function heeft(x, cat) {
+  return !cat || splits(x.categorie).some(c => c.toLowerCase() === cat.toLowerCase());
+}
+
+// Knoppen onder het invoerveld om bestaande categorieën aan of uit te zetten
+function tekenKeuzes() {
+  const gekozen = splits($('categorie').value).map(c => c.toLowerCase());
+  $('cats').replaceChildren(...categorieen().map(c => {
+    const aan = gekozen.includes(c.toLowerCase());
+    const b = maak('button', aan ? 'aan' : '', c);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', aan);
+    b.onclick = () => {
+      const nu = splits($('categorie').value);
+      $('categorie').value = (aan ? nu.filter(n => n.toLowerCase() !== c.toLowerCase()) : [...nu, c]).join(', ');
+      tekenKeuzes();
+    };
+    return b;
+  }));
 }
 
 function teken() {
@@ -152,10 +197,9 @@ function teken() {
     b.onclick = () => { filter = c; teken(); };
     return b;
   }));
-  $('cats').replaceChildren(...cats.map(c => { const o = maak('option'); o.value = c; return o; }));
 
   const q = $('zoek').value.trim().toLowerCase();
-  const zichtbaar = lijst.filter(x => (!filter || x.categorie === filter) && x.naam.toLowerCase().includes(q));
+  const zichtbaar = lijst.filter(x => heeft(x, filter) && x.naam.toLowerCase().includes(q));
 
   $('galerij').replaceChildren(...zichtbaar.map(x => {
     const info = ontleed(x.url), kaart = maak('div', 'kaart'), beeld = maak('button', 'beeld');
@@ -173,7 +217,7 @@ function teken() {
     beeld.onclick = () => speel(x);
 
     const onder = maak('div', 'info'), tekst = maak('div'), meer = maak('button', '', '⋮');
-    tekst.append(maak('div', 'naam', x.naam), maak('div', 'cat', x.categorie));
+    tekst.append(maak('div', 'naam', x.naam), maak('div', 'cat', splits(x.categorie).join(', ')));
     meer.setAttribute('aria-label', 'Bewerk ' + x.naam);
     meer.onclick = () => openFormulier(x);
     onder.append(tekst, meer);
@@ -218,6 +262,7 @@ function openFormulier(x) {
   $('categorie').value = x ? x.categorie : filter;
   $('wis').hidden = !x;
   $('fout').textContent = '';
+  tekenKeuzes();
   $('formulier').showModal();
 }
 
@@ -229,8 +274,7 @@ async function vimeoGegevens(url) {
   } catch (e) { return null; }
 }
 
-$('f').onsubmit = async e => {
-  e.preventDefault();
+async function bewaarFilmpje() {
   // Neemt ook een link uit gedeelde tekst ("Kijk dit: https://…")
   const url = ($('url').value.match(/https?:\/\/\S+/) || [$('url').value.trim()])[0];
   const naam = $('naam').value.trim();
@@ -240,15 +284,20 @@ $('f').onsubmit = async e => {
   let item = lijst.find(x => x.id === bewerkId);
   if (!item) { item = {id: Date.now().toString(36), thumb: ''}; lijst.unshift(item); }
   if (item.url !== url) item.thumb = '';
-  Object.assign(item, {url, naam, categorie: $('categorie').value.trim() || 'Overig'});
+  Object.assign(item, {url, naam, categorie: splits($('categorie').value)
+    .map(c => categorieen().find(b => b.toLowerCase() === c.toLowerCase()) || c).join(', ') || 'Overig'});
   opslaan(); teken(); $('formulier').close();
 
   if (ontleed(url).soort === 'vimeo' && !item.thumb) {
     const d = await vimeoGegevens(url);
     if (d && geldig(d.thumbnail_url)) { item.thumb = d.thumbnail_url; opslaan(); teken(); }
   }
-};
+}
+$('ok').onclick = bewaarFilmpje;
+$('f').onsubmit = e => e.preventDefault();
+$('f').onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); bewaarFilmpje(); } };
 
+$('categorie').oninput = tekenKeuzes;
 $('plus').onclick = () => openFormulier(null);
 $('annuleer').onclick = () => $('formulier').close();
 $('wis').onclick = () => {
@@ -256,7 +305,26 @@ $('wis').onclick = () => {
   lijst = lijst.filter(x => x.id !== bewerkId);
   opslaan(); teken(); $('formulier').close();
 };
-$('zoek').oninput = teken;
+function toonNamen(open, alles) {
+  const q = alles ? '' : $('zoek').value.trim().toLowerCase();
+  const namen = [...new Set(lijst.filter(x => heeft(x, filter)).map(x => x.naam))]
+    .filter(n => n.toLowerCase().includes(q))
+    .sort((a, b) => a.localeCompare(b, 'nl'));
+  $('namen').replaceChildren(...namen.map(n => {
+    const b = maak('button', '', n);
+    b.type = 'button';
+    b.onclick = () => { $('zoek').value = n; toonNamen(false); $('zoek').blur(); teken(); };
+    return b;
+  }));
+  if (!namen.length) $('namen').append(maak('p', '', 'Geen namen gevonden.'));
+  $('namen').hidden = !open;
+  $('pijl').setAttribute('aria-expanded', open);
+}
+$('zoek').oninput = () => { teken(); toonNamen(true); };
+$('zoek').onfocus = () => toonNamen(true, true);
+$('pijl').onclick = () => toonNamen($('namen').hidden, true);
+document.addEventListener('click', e => { if (!$('zoekvak').contains(e.target)) toonNamen(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') toonNamen(false); });
 
 $('bewaar').onclick = () => {
   const a = maak('a');
